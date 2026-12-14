@@ -1,6 +1,6 @@
 const socket = io();
 
-// --- ÉLÉMENTS DU DOM ---
+// Éléments du DOM
 const screens = {
   register: document.getElementById('screen-register'),
   waiting: document.getElementById('screen-waiting'),
@@ -11,25 +11,19 @@ const onlineCountEl = document.getElementById('online-count');
 const registerForm = document.getElementById('register-form');
 const pseudoInput = document.getElementById('pseudo');
 const ageInput = document.getElementById('age');
-const confirmAgeCheckbox = document.getElementById('confirm-age');
+const confirmAgeInput = document.getElementById('confirm-age');
 const formErrorEl = document.getElementById('form-error');
 const accessDeniedBox = document.getElementById('access-denied-box');
 const accessDeniedText = document.getElementById('access-denied-text');
 
 const waitingVideo = document.getElementById('waiting-video');
-const waitingSubtext = document.getElementById('waiting-subtext');
-const btnCancelWait = document.getElementById('btn-cancel-wait');
-
-const remoteVideo = document.getElementById('remote-video');
 const localVideo = document.getElementById('local-video');
+const remoteVideo = document.getElementById('remote-video');
 const connectingBadge = document.getElementById('connecting-badge');
-const partnerPseudoEl = document.getElementById('partner-pseudo');
 const camOffBadge = document.getElementById('cam-off-badge');
+const partnerPseudoEl = document.getElementById('partner-pseudo');
 
-const chatMessagesEl = document.getElementById('chat-messages');
-const chatForm = document.getElementById('chat-form');
-const chatInput = document.getElementById('chat-input');
-
+const btnCancelWait = document.getElementById('btn-cancel-wait');
 const btnToggleMic = document.getElementById('btn-toggle-mic');
 const btnToggleCam = document.getElementById('btn-toggle-cam');
 const btnNext = document.getElementById('btn-next');
@@ -37,57 +31,46 @@ const btnOpenReport = document.getElementById('btn-open-report');
 const btnBlock = document.getElementById('btn-block');
 const btnQuit = document.getElementById('btn-quit');
 
+const iconMicOn = document.getElementById('icon-mic-on');
+const iconMicOff = document.getElementById('icon-mic-off');
+const iconCamOn = document.getElementById('icon-cam-on');
+const iconCamOff = document.getElementById('icon-cam-off');
+
+const chatMessagesEl = document.getElementById('chat-messages');
+const chatForm = document.getElementById('chat-form');
+const chatInput = document.getElementById('chat-input');
+
 const reportModal = document.getElementById('report-modal');
 const btnCloseReport = document.getElementById('btn-close-report');
+const reasonBtns = document.querySelectorAll('.reason-btn');
 const toastEl = document.getElementById('toast');
 
-// --- VARIABLES D'ÉTAT ---
+// État local
 let localStream = null;
 let peerConnection = null;
-let iceConfig = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+let currentPartner = null; // { socketId, pseudo }
+let isInitiator = false;
+let micEnabled = true;
+let camEnabled = true;
+let rtcConfig = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
 };
-let isMicEnabled = true;
-let isCamEnabled = true;
-let pendingCandidates = [];
 
-const UNDERAGE_STORAGE_KEY = 'vibecam_underage_blocked';
-
-// --- INITIALISATION ---
-(async function init() {
-  // Vérifier si l'utilisateur a déjà été bloqué pour minorité (< 18 ans)
-  if (localStorage.getItem(UNDERAGE_STORAGE_KEY) === 'true') {
-    lockUnderageAccess();
-  }
-
-  // Charger la configuration STUN/TURN depuis le serveur
-  try {
-    const res = await fetch('/api/ice-config');
-    if (res.ok) {
-      iceConfig = await res.json();
+// Récupérer la config ICE (STUN + éventuel TURN) depuis le serveur
+fetch('/ice-config')
+  .then((r) => r.json())
+  .then((cfg) => {
+    if (cfg && Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) {
+      rtcConfig = cfg;
     }
-  } catch (err) {
-    console.warn('Utilisation de la configuration STUN par défaut.');
-  }
-})();
+  })
+  .catch(() => {});
 
-// Bloquer l'interface si l'utilisateur est mineur
-function lockUnderageAccess(customMsg) {
-  registerForm.classList.add('hidden');
-  accessDeniedBox.classList.remove('hidden');
-  if (customMsg) {
-    accessDeniedText.textContent = customMsg;
-  }
-}
-
-// Changer d'écran avec transition fluide
-function showScreen(screenName) {
-  Object.values(screens).forEach(s => s.classList.remove('active'));
-  screens[screenName].classList.add('active');
-}
-
-// Afficher une notification temporaire
-let toastTimeout;
+// Notification temporaire
+let toastTimeout = null;
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.remove('hidden');
@@ -97,308 +80,229 @@ function showToast(message) {
   }, 3200);
 }
 
-// Demander l'accès à la caméra et au micro avec gestion claire des erreurs
-async function startLocalMedia() {
-  if (localStream) return true;
-
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showFormError('Votre navigateur ne supporte pas la vidéo WebRTC ou la connexion n’est pas sécurisée (HTTPS requis).');
-    return false;
+// Changement d'écran fluide
+function showScreen(screenName) {
+  Object.values(screens).forEach((el) => el.classList.remove('active'));
+  if (screens[screenName]) {
+    screens[screenName].classList.add('active');
   }
+}
 
+// Vérification blocage localStorage (mineur ou banni)
+function checkLocalRestrictions() {
+  if (localStorage.getItem('vibecam_banned') === 'true') {
+    accessDeniedText.textContent = "Votre accès a été suspendu suite à plusieurs signalements.";
+    accessDeniedBox.classList.remove('hidden');
+    registerForm.classList.add('hidden');
+    return true;
+  }
+  if (localStorage.getItem('vibecam_minor_blocked') === 'true') {
+    accessDeniedText.textContent = "Accès refusé. Cette plateforme est strictement réservée aux personnes majeures (18 ans et plus).";
+    accessDeniedBox.classList.remove('hidden');
+    registerForm.classList.add('hidden');
+    return true;
+  }
+  return false;
+}
+
+checkLocalRestrictions();
+
+// Demande d'accès caméra + micro
+async function initMedia() {
+  if (localStream) return localStream;
   try {
     localStream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: { echoCancellation: true, noiseSuppression: true }
     });
-
     waitingVideo.srcObject = localStream;
     localVideo.srcObject = localStream;
-    return true;
+    micEnabled = true;
+    camEnabled = true;
+    updateMediaButtons();
+    return localStream;
   } catch (err) {
-    let errorMessage = 'Impossible d’accéder à la caméra ou au microphone.';
-    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-      errorMessage = 'Accès caméra/micro refusé. Veuillez autoriser les permissions dans les réglages de votre navigateur.';
-    } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-      errorMessage = 'Aucune caméra ou microphone détecté sur cet appareil.';
-    } else if (err.name === 'NotReadableError') {
-      errorMessage = 'Votre caméra est déjà utilisée par une autre application.';
-    }
-    showFormError(errorMessage);
-    return false;
+    console.error('Erreur média:', err);
+    throw new Error("Impossible d'accéder à la caméra ou au micro. Vérifiez les autorisations du navigateur.");
   }
 }
 
-function stopLocalMedia() {
+function stopMedia() {
   if (localStream) {
-    localStream.getTracks().forEach(track => track.stop());
+    localStream.getTracks().forEach((track) => track.stop());
     localStream = null;
   }
   waitingVideo.srcObject = null;
   localVideo.srcObject = null;
 }
 
-function showFormError(msg) {
-  formErrorEl.textContent = msg;
-  formErrorEl.classList.remove('hidden');
+function updateMediaButtons() {
+  iconMicOn.classList.toggle('hidden', !micEnabled);
+  iconMicOff.classList.toggle('hidden', micEnabled);
+  btnToggleMic.classList.toggle('muted-state', !micEnabled);
+
+  iconCamOn.classList.toggle('hidden', !camEnabled);
+  iconCamOff.classList.toggle('hidden', camEnabled);
+  btnToggleCam.classList.toggle('muted-state', !camEnabled);
+  camOffBadge.classList.toggle('hidden', camEnabled);
 }
 
-// --- GESTION DE L'INSCRIPTION ---
-registerForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  formErrorEl.classList.add('hidden');
-
-  if (localStorage.getItem(UNDERAGE_STORAGE_KEY) === 'true') {
-    lockUnderageAccess();
-    return;
-  }
-
-  const pseudo = pseudoInput.value.trim();
-  const age = parseInt(ageInput.value, 10);
-  const confirmed = confirmAgeCheckbox.checked;
-
-  if (pseudo.length < 3 || pseudo.length > 15) {
-    showFormError('Le pseudo doit contenir entre 3 et 15 caractères.');
-    return;
-  }
-
-  if (isNaN(age) || age < 1) {
-    showFormError('Veuillez entrer un âge valide.');
-    return;
-  }
-
-  // Blocage définitif en localStorage si l'âge est inférieur à 18 ans
-  if (age < 18) {
-    localStorage.setItem(UNDERAGE_STORAGE_KEY, 'true');
-    lockUnderageAccess();
-    return;
-  }
-
-  if (!confirmed) {
-    showFormError('Vous devez cocher la case confirmant que vous avez 18 ans ou plus.');
-    return;
-  }
-
-  // Activer la caméra avant d'entrer dans la file d'attente
-  const mediaReady = await startLocalMedia();
-  if (!mediaReady) return;
-
-  socket.emit('register', { pseudo, age });
-});
-
-// --- LOGIQUE WEBRTC ---
-function cleanupPeerConnection() {
+// Fermeture propre de la connexion WebRTC
+function closePeerConnection() {
   if (peerConnection) {
     peerConnection.ontrack = null;
     peerConnection.onicecandidate = null;
-    peerConnection.oniceconnectionstatechange = null;
+    peerConnection.onconnectionstatechange = null;
     peerConnection.close();
     peerConnection = null;
   }
   remoteVideo.srcObject = null;
-  pendingCandidates = [];
-  connectingBadge.classList.remove('hidden');
+  currentPartner = null;
+  isInitiator = false;
+  chatMessagesEl.innerHTML = '';
+  reportModal.classList.add('hidden');
 }
 
-function createPeerConnection() {
-  cleanupPeerConnection();
-  peerConnection = new RTCPeerConnection(iceConfig);
+// Création d'une PeerConnection WebRTC
+function createPeerConnection(partnerId) {
+  closePeerConnection();
+  currentPartner = { socketId: partnerId, pseudo: partnerPseudoEl.textContent || 'Partenaire' };
 
-  // Ajouter nos pistes audio/vidéo locales
+  const pc = new RTCPeerConnection(rtcConfig);
+  peerConnection = pc;
+
   if (localStream) {
-    localStream.getTracks().forEach(track => {
-      peerConnection.addTrack(track, localStream);
+    localStream.getTracks().forEach((track) => {
+      pc.addTrack(track, localStream);
     });
   }
 
-  // Recevoir le flux vidéo/audio du partenaire
-  peerConnection.ontrack = (event) => {
+  pc.ontrack = (event) => {
     if (event.streams && event.streams[0]) {
       remoteVideo.srcObject = event.streams[0];
       connectingBadge.classList.add('hidden');
     }
   };
 
-  // Envoyer nos candidats ICE au partenaire via Socket.io
-  peerConnection.onicecandidate = (event) => {
-    if (event.candidate) {
-      socket.emit('webrtc-ice-candidate', { candidate: event.candidate });
+  pc.onicecandidate = (event) => {
+    if (event.candidate && currentPartner) {
+      socket.emit('webrtc-ice-candidate', {
+        to: currentPartner.socketId,
+        candidate: event.candidate
+      });
     }
   };
 
-  peerConnection.oniceconnectionstatechange = () => {
+  pc.onconnectionstatechange = () => {
     if (!peerConnection) return;
-    const state = peerConnection.iceConnectionState;
-    if (state === 'connected' || state === 'completed') {
+    if (peerConnection.connectionState === 'connected') {
       connectingBadge.classList.add('hidden');
-    } else if (state === 'disconnected' || state === 'failed') {
-      showToast('Connexion vidéo instable...');
+    } else if (['failed', 'disconnected', 'closed'].includes(peerConnection.connectionState)) {
+      connectingBadge.classList.remove('hidden');
     }
   };
+
+  return pc;
 }
 
-async function flushPendingCandidates() {
-  while (pendingCandidates.length > 0 && peerConnection) {
-    const candidate = pendingCandidates.shift();
-    try {
-      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
-    } catch (e) {
-      console.error('Erreur ajout ICE candidate:', e);
-    }
-  }
-}
+// Soumission du formulaire d'inscription
+registerForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  formErrorEl.classList.add('hidden');
 
-// --- ÉVÉNEMENTS SOCKET.IO ---
-socket.on('online-count', (count) => {
-  onlineCountEl.textContent = count;
-});
+  if (checkLocalRestrictions()) return;
 
-socket.on('waiting', () => {
-  cleanupPeerConnection();
-  waitingSubtext.textContent = 'Connexion en cours avec une personne disponible';
-  showScreen('waiting');
-});
+  const pseudo = pseudoInput.value.trim();
+  const age = parseInt(ageInput.value, 10);
+  const confirmed = confirmAgeInput.checked;
 
-socket.on('matched', async ({ partnerPseudo, initiator }) => {
-  partnerPseudoEl.textContent = partnerPseudo;
-  chatMessagesEl.innerHTML = '';
-  showScreen('call');
-  createPeerConnection();
-
-  if (initiator) {
-    try {
-      const offer = await peerConnection.createOffer();
-      await peerConnection.setLocalDescription(offer);
-      socket.emit('webrtc-offer', { offer });
-    } catch (err) {
-      console.error('Erreur création offre WebRTC:', err);
-    }
-  }
-});
-
-socket.on('webrtc-offer', async ({ offer }) => {
-  if (!peerConnection) createPeerConnection();
-  try {
-    await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
-    await flushPendingCandidates();
-    const answer = await peerConnection.createAnswer();
-    await peerConnection.setLocalDescription(answer);
-    socket.emit('webrtc-answer', { answer });
-  } catch (err) {
-    console.error('Erreur traitement offre WebRTC:', err);
-  }
-});
-
-socket.on('webrtc-answer', async ({ answer }) => {
-  if (!peerConnection) return;
-  try {
-    await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-    await flushPendingCandidates();
-  } catch (err) {
-    console.error('Erreur traitement réponse WebRTC:', err);
-  }
-});
-
-socket.on('webrtc-ice-candidate', async ({ candidate }) => {
-  if (!peerConnection || !peerConnection.remoteDescription) {
-    pendingCandidates.push(candidate);
+  if (pseudo.length < 3 || pseudo.length > 15) {
+    formErrorEl.textContent = 'Le pseudo doit contenir entre 3 et 15 caractères.';
+    formErrorEl.classList.remove('hidden');
     return;
   }
+
+  if (Number.isNaN(age) || age < 1 || age > 120) {
+    formErrorEl.textContent = 'Veuillez saisir un âge valide.';
+    formErrorEl.classList.remove('hidden');
+    return;
+  }
+
+  if (age < 18) {
+    localStorage.setItem('vibecam_minor_blocked', 'true');
+    checkLocalRestrictions();
+    return;
+  }
+
+  if (!confirmed) {
+    formErrorEl.textContent = 'Vous devez confirmer avoir 18 ans ou plus.';
+    formErrorEl.classList.remove('hidden');
+    return;
+  }
+
   try {
-    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    await initMedia();
+    socket.emit('register', { pseudo, age, confirmed18Plus: confirmed });
   } catch (err) {
-    console.error('Erreur ICE candidate:', err);
+    formErrorEl.textContent = err.message;
+    formErrorEl.classList.remove('hidden');
   }
 });
 
-socket.on('partner-disconnected', ({ reason }) => {
-  cleanupPeerConnection();
-  const messages = {
-    skipped: 'Votre partenaire est passé au suivant. Recherche...',
-    disconnected: 'Votre partenaire s’est déconnecté. Recherche...',
-    left: 'Votre partenaire a quitté la conversation. Recherche...',
-    blocked: 'Conversation terminée. Recherche...',
-    reported: 'Conversation terminée. Recherche...'
-  };
-  showToast(messages[reason] || 'Partenaire déconnecté. Recherche...');
-  socket.emit('next');
-});
-
-socket.on('chat-message', ({ sender, text, isSelf }) => {
-  const bubble = document.createElement('div');
-  bubble.className = `msg-bubble ${isSelf ? 'self' : ''}`;
-
-  // Utilisation de textContent pour garantir zéro injection HTML côté client
-  const senderSpan = document.createElement('span');
-  senderSpan.className = 'msg-sender';
-  senderSpan.textContent = sender;
-
-  const textNode = document.createTextNode(text);
-
-  bubble.appendChild(senderSpan);
-  bubble.appendChild(textNode);
-  chatMessagesEl.appendChild(bubble);
-
-  // Garder uniquement les 25 derniers messages en mémoire DOM et scroller en bas
-  while (chatMessagesEl.children.length > 25) {
-    chatMessagesEl.removeChild(chatMessagesEl.firstChild);
-  }
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
-});
-
-socket.on('error-msg', (msg) => {
-  showToast(msg);
-});
-
-socket.on('banned', ({ message }) => {
-  cleanupPeerConnection();
-  stopLocalMedia();
+// Annuler la recherche
+btnCancelWait.addEventListener('click', () => {
+  socket.emit('cancel-search');
+  closePeerConnection();
+  stopMedia();
   showScreen('register');
-  lockUnderageAccess(message);
 });
 
-// --- CONTRÔLES UTILISATEUR ---
-chatForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const text = chatInput.value.trim();
-  if (!text) return;
-  socket.emit('chat-message', text);
-  chatInput.value = '';
-});
-
+// Micro On/Off
 btnToggleMic.addEventListener('click', () => {
   if (!localStream) return;
-  isMicEnabled = !isMicEnabled;
-  localStream.getAudioTracks().forEach(track => (track.enabled = isMicEnabled));
-
-  btnToggleMic.classList.toggle('muted-state', !isMicEnabled);
-  document.getElementById('icon-mic-on').classList.toggle('hidden', !isMicEnabled);
-  document.getElementById('icon-mic-off').classList.toggle('hidden', isMicEnabled);
+  micEnabled = !micEnabled;
+  localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
+  updateMediaButtons();
 });
 
+// Caméra On/Off
 btnToggleCam.addEventListener('click', () => {
   if (!localStream) return;
-  isCamEnabled = !isCamEnabled;
-  localStream.getVideoTracks().forEach(track => (track.enabled = isCamEnabled));
-
-  btnToggleCam.classList.toggle('muted-state', !isCamEnabled);
-  document.getElementById('icon-cam-on').classList.toggle('hidden', !isCamEnabled);
-  document.getElementById('icon-cam-off').classList.toggle('hidden', isCamEnabled);
-  camOffBadge.classList.toggle('hidden', isCamEnabled);
+  camEnabled = !camEnabled;
+  localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
+  updateMediaButtons();
 });
 
+// Partenaire suivant
 btnNext.addEventListener('click', () => {
-  cleanupPeerConnection();
-  socket.emit('next');
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
 });
 
+// Quitter vers l'accueil
+btnQuit.addEventListener('click', () => {
+  socket.emit('leave-session');
+  closePeerConnection();
+  stopMedia();
+  showScreen('register');
+});
+
+// Bloquer le partenaire actuel
 btnBlock.addEventListener('click', () => {
-  cleanupPeerConnection();
-  showToast('Utilisateur bloqué.');
-  socket.emit('block-partner');
+  if (!currentPartner) return;
+  socket.emit('block-user', { targetId: currentPartner.socketId });
+  showToast(`${currentPartner.pseudo} a été bloqué.`);
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
 });
 
+// Ouvrir / fermer modale de signalement
 btnOpenReport.addEventListener('click', () => {
+  if (!currentPartner) return;
   reportModal.classList.remove('hidden');
 });
 
@@ -406,22 +310,211 @@ btnCloseReport.addEventListener('click', () => {
   reportModal.classList.add('hidden');
 });
 
-document.querySelectorAll('.reason-btn').forEach(btn => {
+// Envoyer un signalement
+reasonBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (!currentPartner) return;
     const reason = btn.getAttribute('data-reason');
+    socket.emit('report-user', { targetId: currentPartner.socketId, reason });
     reportModal.classList.add('hidden');
-    cleanupPeerConnection();
     showToast('Signalement envoyé et utilisateur bloqué.');
-    socket.emit('report-partner', { reason });
+    closePeerConnection();
+    connectingBadge.classList.remove('hidden');
+    showScreen('waiting');
+    socket.emit('next-partner');
   });
 });
 
-function quitToHome() {
-  cleanupPeerConnection();
-  stopLocalMedia();
-  socket.emit('leave-queue');
-  showScreen('register');
+// Envoi message chat
+chatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text || !currentPartner) return;
+
+  socket.emit('chat-message', { to: currentPartner.socketId, text });
+  appendMessage('Moi', text, true);
+  chatInput.value = '';
+});
+
+function appendMessage(sender, text, isSelf) {
+  const bubble = document.createElement('div');
+  bubble.className = `msg-bubble ${isSelf ? 'self' : ''}`;
+
+  const senderSpan = document.createElement('span');
+  senderSpan.className = 'msg-sender';
+  senderSpan.textContent = sender;
+
+  const textNode = document.createElement('span');
+  textNode.textContent = text;
+
+  bubble.appendChild(senderSpan);
+  bubble.appendChild(textNode);
+  chatMessagesEl.appendChild(bubble);
+  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 }
 
-btnCancelWait.addEventListener('click', quitToHome);
-btnQuit.addEventListener('click', quitToHome);
+// Événements Socket.io
+socket.on('online-count', (count) => {
+  onlineCountEl.textContent = count;
+});
+
+socket.on('registration-error', (message) => {
+  formErrorEl.textContent = message;
+  formErrorEl.classList.remove('hidden');
+});
+
+socket.on('minor-blocked', () => {
+  localStorage.setItem('vibecam_minor_blocked', 'true');
+  stopMedia();
+  checkLocalRestrictions();
+  showScreen('register');
+});
+
+socket.on('banned', (message) => {
+  localStorage.setItem('vibecam_banned', 'true');
+  closePeerConnection();
+  stopMedia();
+  checkLocalRestrictions();
+  accessDeniedText.textContent = message || 'Votre compte a été banni suite à des signalements.';
+  showScreen('register');
+});
+
+socket.on('waiting', () => {
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+});
+
+socket.on('matched', async ({ partnerId, partnerPseudo, initiator }) => {
+  closePeerConnection();
+  isInitiator = initiator;
+  partnerPseudoEl.textContent = partnerPseudo || 'Partenaire';
+  currentPartner = { socketId: partnerId, pseudo: partnerPseudo || 'Partenaire' };
+  connectingBadge.classList.remove('hidden');
+  showScreen('call');
+
+  const pc = createPeerConnection(partnerId);
+
+  if (isInitiator) {
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-offer', { to: partnerId, offer });
+    } catch (err) {
+      console.error('Erreur création offer:', err);
+    }
+  }
+});
+
+socket.on('webrtc-offer', async ({ from, offer }) => {
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) {
+    createPeerConnection(from);
+  }
+  try {
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+    socket.emit('webrtc-answer', { to: from, answer });
+  } catch (err) {
+    console.error('Erreur traitement offer:', err);
+  }
+});
+
+socket.on('webrtc-answer', async ({ from, answer }) => {
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
+  try {
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  } catch (err) {
+    console.error('Erreur traitement answer:', err);
+  }
+});
+
+socket.on('webrtc-ice-candidate', async ({ from, candidate }) => {
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
+  try {
+    if (candidate) {
+      await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+    }
+  } catch (err) {
+    console.error('Erreur ajout ICE candidate:', err);
+  }
+});
+
+socket.on('chat-message', ({ from, senderPseudo, text }) => {
+  if (!currentPartner || currentPartner.socketId !== from) return;
+  appendMessage(senderPseudo || 'Partenaire', text, false);
+});
+
+socket.on('partner-left', () => {
+  showToast('Votre partenaire a quitté la discussion.');
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
+});
+
+// ==========================================
+// PROTECTION DISSUASIVE ANTI-CAPTURE D'ÉCRAN
+// ==========================================
+(function initScreenProtection() {
+  const videoStage = document.querySelector('.video-stage');
+  if (!videoStage) return;
+
+  const watermark = document.createElement('div');
+  watermark.className = 'dynamic-watermark';
+  watermark.style.top = '28%';
+  watermark.style.left = '20%';
+  videoStage.appendChild(watermark);
+
+  const shieldBanner = document.createElement('div');
+  shieldBanner.className = 'privacy-shield-banner hidden';
+  shieldBanner.textContent = 'Vidéo masquée — Enregistrement et arrière-plan non autorisés';
+  videoStage.appendChild(shieldBanner);
+
+  function updateWatermark() {
+    const pseudo = (pseudoInput && pseudoInput.value.trim()) || 'VibeCam';
+    const now = new Date().toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+    watermark.textContent = `VibeCam • ${pseudo} • ${now}`;
+    const top = 18 + Math.floor(Math.random() * 52);
+    const left = 10 + Math.floor(Math.random() * 55);
+    watermark.style.top = `${top}%`;
+    watermark.style.left = `${left}%`;
+  }
+
+  updateWatermark();
+  setInterval(updateWatermark, 4000);
+
+  function lockVideo() {
+    videoStage.classList.add('video-protected');
+    shieldBanner.classList.remove('hidden');
+  }
+
+  function unlockVideo() {
+    videoStage.classList.remove('video-protected');
+    shieldBanner.classList.add('hidden');
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) lockVideo();
+    else unlockVideo();
+  });
+
+  window.addEventListener('blur', lockVideo);
+  window.addEventListener('focus', unlockVideo);
+
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'PrintScreen' ||
+      (e.metaKey && e.shiftKey && ['3', '4', '5'].includes(e.key)) ||
+      (e.ctrlKey && e.shiftKey && ['I', 'S'].includes(e.key.toUpperCase()))
+    ) {
+      e.preventDefault();
+      lockVideo();
+      setTimeout(unlockVideo, 2500);
+    }
+  });
+})();
