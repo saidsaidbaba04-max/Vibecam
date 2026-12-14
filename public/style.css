@@ -824,3 +824,41 @@ body {
   text-align: center;
   max-width: 90vw;
 }
+
+/* PROTECTION ANTI-CAPTURE & FILIGRANE */
+.video-protected #remote-video {
+  filter: blur(28px) brightness(0.35);
+  transition: filter 0.15s ease;
+}
+
+.privacy-shield-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  background: rgba(6, 6, 8, 0.65);
+  color: var(--orange-bright);
+  font-weight: 700;
+  font-size: 0.95rem;
+  pointer-events: none;
+}
+
+.dynamic-watermark {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  user-select: none;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: rgba(255, 255, 255, 0.24);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+  transition: top 2.5s ease-in-out, left 2.5s ease-in-out;
+}
