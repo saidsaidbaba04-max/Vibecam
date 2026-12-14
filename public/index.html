@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VibeCam — Chat Vidéo Aléatoire</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Fond animé dégradé -->
+  <div class="bg-orbs">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Badge utilisateurs en ligne (permanent) -->
+  <header class="top-status">
+    <div class="online-pill glass">
+      <span class="pulse-dot"></span>
+      <span id="online-count">0</span> en ligne
+    </div>
+  </header>
+
+  <!-- ÉCRAN 1 : INSCRIPTION -->
+  <main id="screen-register" class="screen active">
+    <div class="card glass">
+      <div class="brand-header">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="3" ry="3"></rect>
+          </svg>
+        </div>
+        <h1>VibeCam</h1>
+        <p class="subtitle">Rencontres vidéo instantanées et sécurisées</p>
+      </div>
+
+      <!-- Message de blocage définitif si mineur ou banni -->
+      <div id="access-denied-box" class="alert-box hidden">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="15" y1="9" x2="9" y2="15"></line>
+          <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>
+        <p id="access-denied-text">Accès refusé. Cette plateforme est strictement réservée aux personnes majeures (18 ans et plus).</p>
+      </div>
+
+      <form id="register-form" novalidate>
+        <div class="input-group">
+          <label for="pseudo">Votre pseudo</label>
+          <input type="text" id="pseudo" placeholder="Ex: Kouassi_225" minlength="3" maxlength="15" required autocomplete="off" />
+          <span class="hint">Entre 3 et 15 caractères</span>
+        </div>
+
+        <div class="input-group">
+          <label for="age">Votre âge</label>
+          <input type="number" id="age" placeholder="Ex: 24" min="1" max="120" required />
+        </div>
+
+        <label class="checkbox-container">
+          <input type="checkbox" id="confirm-age" required />
+          <span class="checkmark"></span>
+          <span class="checkbox-label">Je confirme avoir 18 ans ou plus</span>
+        </label>
+
+        <div id="form-error" class="error-text hidden"></div>
+
+        <button type="submit" class="btn btn-primary btn-full">
+          <span>Démarrer la vidéo</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+            <polyline points="12 5 19 12 12 19"></polyline>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- ÉCRAN 2 : ATTENTE / RECHERCHE -->
+  <section id="screen-waiting" class="screen">
+    <div class="waiting-container">
+      <div class="local-preview-wrapper glass">
+        <video id="waiting-video" autoplay muted playsinline></video>
+        <div class="radar-overlay">
+          <div class="radar-ring"></div>
+          <div class="radar-ring delay-1"></div>
+          <div class="radar-ring delay-2"></div>
+        </div>
+      </div>
+
+      <div class="waiting-status glass">
+        <h2>Recherche d'un partenaire...</h2>
+        <p id="waiting-subtext">Connexion en cours avec une personne disponible</p>
+        <button id="btn-cancel-wait" class="btn btn-secondary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+          <span>Annuler</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ÉCRAN 3 : APPEL VIDÉO EN COURS -->
+  <section id="screen-call" class="screen">
+    <div class="video-stage">
+      <!-- Vidéo du partenaire (Plein écran) -->
+      <video id="remote-video" autoplay playsinline></video>
+
+      <!-- Indicateur de connexion vidéo -->
+      <div id="connecting-badge" class="connecting-overlay">
+        <div class="spinner"></div>
+        <span>Établissement du flux vidéo...</span>
+      </div>
+
+      <!-- Ma vidéo (Petite fenêtre PiP) -->
+      <div class="pip-container glass">
+        <video id="local-video" autoplay muted playsinline></video>
+        <span id="cam-off-badge" class="cam-off-label hidden">Caméra coupée</span>
+      </div>
+
+      <!-- Infos partenaire en haut à gauche -->
+      <div class="partner-bar glass">
+        <div class="partner-avatar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+        </div>
+        <div class="partner-meta">
+          <span class="partner-tag">En direct avec</span>
+          <strong id="partner-pseudo">Partenaire</strong>
+        </div>
+      </div>
+
+      <!-- Zone de chat flottante en bulles -->
+      <div class="chat-overlay">
+        <div id="chat-messages" class="chat-messages"></div>
+        <form id="chat-form" class="chat-input-bar glass">
+          <input type="text" id="chat-input" placeholder="Écrire un message..." maxlength="300" autocomplete="off" />
+          <button type="submit" class="btn-icon-send" aria-label="Envoyer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </form>
+      </div>
+
+      <!-- Barre de contrôle inférieure -->
+      <div class="controls-dock glass">
+        <!-- Micro On/Off -->
+        <button id="btn-toggle-mic" class="control-btn" title="Micro">
+          <svg id="icon-mic-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+          <svg id="icon-mic-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="1" y1="1" x2="23" y2="23"></line>
+            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
+            <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+            <line x1="8" y1="23" x2="16" y2="23"></line>
+          </svg>
+        </button>
+
+        <!-- Caméra On/Off -->
+        <button id="btn-toggle-cam" class="control-btn" title="Caméra">
+          <svg id="icon-cam-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <svg id="icon-cam-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path>
+            <line x1="1" y1="1" x2="23" y2="23"></line>
+          </svg>
+        </button>
+
+        <!-- Suivant -->
+        <button id="btn-next" class="control-btn btn-next">
+          <span>Suivant</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 4 15 12 5 20 5 4"></polygon>
+            <line x1="19" y1="5" x2="19" y2="19"></line>
+          </svg>
+        </button>
+
+        <!-- Signaler -->
+        <button id="btn-open-report" class="control-btn btn-warn" title="Signaler">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+            <line x1="4" y1="22" x2="4" y2="15"></line>
+          </svg>
+        </button>
+
+        <!-- Bloquer -->
+        <button id="btn-block" class="control-btn btn-danger" title="Bloquer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+          </svg>
+        </button>
+
+        <!-- Quitter -->
+        <button id="btn-quit" class="control-btn btn-quit" title="Quitter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODALE DE SIGNALEMENT -->
+  <div id="report-modal" class="modal-backdrop hidden">
+    <div class="modal-card glass">
+      <h3>Signaler cet utilisateur</h3>
+      <p>Choisissez le motif du signalement. L'utilisateur sera également bloqué.</p>
+      <div class="report-reasons">
+        <button class="reason-btn" data-reason="Contenu inapproprié ou nudité">Contenu inapproprié ou nudité</button>
+        <button class="reason-btn" data-reason="Harcèlement ou insultes">Harcèlement ou insultes</button>
+        <button class="reason-btn" data-reason="Utilisateur mineur suspecté">Utilisateur mineur suspecté</button>
+        <button class="reason-btn" data-reason="Spam ou publicité">Spam ou publicité</button>
+      </div>
+      <button id="btn-close-report" class="btn btn-secondary btn-full">Annuler</button>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TOAST -->
+  <div id="toast" class="toast glass hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
