@@ -1,939 +1,775 @@
-:root {
-  --bg-black: #060608;
-  --bg-elevated: #0e0f13;
-  --surface-glass: rgba(14, 15, 20, 0.82);
-  --surface-card: rgba(17, 18, 24, 0.9);
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-orange: rgba(255, 107, 0, 0.45);
-  --orange-primary: #ff6b00;
-  --orange-bright: #ff8c1a;
-  --orange-glow: rgba(255, 107, 0, 0.35);
-  --orange-grad: linear-gradient(135deg, #ff5500 0%, #ff7b00 55%, #ffa200 100%);
-  --text-main: #ffffff;
-  --text-muted: #9ca3af;
-  --danger: #ef4444;
-  --warning: #f59e0b;
-  --success: #22c55e;
-  --radius-xl: 24px;
-  --radius-lg: 18px;
-  --radius-md: 13px;
-  --radius-pill: 999px;
+const socket = io();
+
+const screens = {
+  register: document.getElementById('screen-register'),
+  waiting: document.getElementById('screen-waiting'),
+  call: document.getElementById('screen-call'),
+  live: document.getElementById('screen-live')
+};
+
+const onlineCountEl = document.getElementById('online-count');
+const registerForm = document.getElementById('register-form');
+const pseudoInput = document.getElementById('pseudo');
+const ageInput = document.getElementById('age');
+const confirmAgeInput = document.getElementById('confirm-age');
+const formErrorEl = document.getElementById('form-error');
+const accessDeniedBox = document.getElementById('access-denied-box');
+const accessDeniedText = document.getElementById('access-denied-text');
+
+const waitingVideo = document.getElementById('waiting-video');
+const localVideo = document.getElementById('local-video');
+const remoteVideo = document.getElementById('remote-video');
+const connectingBadge = document.getElementById('connecting-badge');
+const camOffBadge = document.getElementById('cam-off-badge');
+const partnerPseudoEl = document.getElementById('partner-pseudo');
+
+const btnCancelWait = document.getElementById('btn-cancel-wait');
+const btnToggleMic = document.getElementById('btn-toggle-mic');
+const btnToggleCam = document.getElementById('btn-toggle-cam');
+const btnNext = document.getElementById('btn-next');
+const btnOpenReport = document.getElementById('btn-open-report');
+const btnBlock = document.getElementById('btn-block');
+const btnQuit = document.getElementById('btn-quit');
+
+const iconMicOn = document.getElementById('icon-mic-on');
+const iconMicOff = document.getElementById('icon-mic-off');
+const iconCamOn = document.getElementById('icon-cam-on');
+const iconCamOff = document.getElementById('icon-cam-off');
+
+const chatMessagesEl = document.getElementById('chat-messages');
+const chatForm = document.getElementById('chat-form');
+const chatInput = document.getElementById('chat-input');
+
+const btnOpenLiveModal = document.getElementById('btn-open-live-modal');
+const liveCodeModal = document.getElementById('live-code-modal');
+const liveCodeForm = document.getElementById('live-code-form');
+const liveCodeInput = document.getElementById('live-code-input');
+const liveCodeError = document.getElementById('live-code-error');
+const btnCloseLiveModal = document.getElementById('btn-close-live-modal');
+
+const liveVideoGrid = document.getElementById('live-video-grid');
+const liveParticipantsCount = document.getElementById('live-participants-count');
+const liveChatMessages = document.getElementById('live-chat-messages');
+const liveChatForm = document.getElementById('live-chat-form');
+const liveChatInput = document.getElementById('live-chat-input');
+const btnLiveMic = document.getElementById('btn-live-mic');
+const btnLiveCam = document.getElementById('btn-live-cam');
+const btnLiveQuit = document.getElementById('btn-live-quit');
+
+const reportModal = document.getElementById('report-modal');
+const btnCloseReport = document.getElementById('btn-close-report');
+const reasonBtns = document.querySelectorAll('.reason-btn');
+const toastEl = document.getElementById('toast');
+
+let localStream = null;
+let peerConnection = null;
+let currentPartner = null;
+let isInitiator = false;
+let micEnabled = true;
+let camEnabled = true;
+let activeMode = null;
+const livePeers = new Map();
+
+let rtcConfig = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
+fetch('/ice-config')
+  .then((r) => r.json())
+  .then((cfg) => {
+    if (cfg && Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) {
+      rtcConfig = cfg;
+    }
+  })
+  .catch(() => {});
+
+let toastTimeout = null;
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toastEl.classList.add('hidden'), 3200);
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  font-family: 'Poppins', sans-serif;
-  -webkit-tap-highlight-color: transparent;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+function showScreen(screenName) {
+  Object.values(screens).forEach((el) => el.classList.remove('active'));
+  if (screens[screenName]) screens[screenName].classList.add('active');
 }
 
-*::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
+function checkLocalRestrictions() {
+  if (localStorage.getItem('vibecam_banned') === 'true') {
+    accessDeniedText.textContent = 'Votre accès a été suspendu (signalements ou tentative de capture).';
+    accessDeniedBox.classList.remove('hidden');
+    registerForm.classList.add('hidden');
+    return true;
+  }
+  if (localStorage.getItem('vibecam_minor_blocked') === 'true') {
+    accessDeniedText.textContent = 'Accès refusé. Cette plateforme est strictement réservée aux majeurs (18+).';
+    accessDeniedBox.classList.remove('hidden');
+    registerForm.classList.add('hidden');
+    return true;
+  }
+  return false;
 }
 
-html,
-body {
-  background-color: var(--bg-black);
-  color: var(--text-main);
-  height: 100dvh;
-  max-height: 100dvh;
-  width: 100vw;
-  max-width: 100vw;
-  overflow: hidden !important;
-  overscroll-behavior: none;
-  position: fixed;
-  inset: 0;
-  user-select: none;
-  -webkit-user-select: none;
+checkLocalRestrictions();
+
+function validateFormInputs() {
+  formErrorEl.classList.add('hidden');
+  if (checkLocalRestrictions()) return null;
+
+  const pseudo = pseudoInput.value.trim();
+  const age = parseInt(ageInput.value, 10);
+  const confirmed = confirmAgeInput.checked;
+
+  if (pseudo.length < 3 || pseudo.length > 15) {
+    formErrorEl.textContent = 'Le pseudo doit contenir entre 3 et 15 caractères.';
+    formErrorEl.classList.remove('hidden');
+    return null;
+  }
+  if (Number.isNaN(age) || age < 1 || age > 120) {
+    formErrorEl.textContent = 'Veuillez saisir un âge valide.';
+    formErrorEl.classList.remove('hidden');
+    return null;
+  }
+  if (age < 18) {
+    localStorage.setItem('vibecam_minor_blocked', 'true');
+    checkLocalRestrictions();
+    return null;
+  }
+  if (!confirmed) {
+    formErrorEl.textContent = 'Vous devez confirmer avoir 18 ans ou plus.';
+    formErrorEl.classList.remove('hidden');
+    return null;
+  }
+  return { pseudo, age, confirmed };
 }
 
-input,
-textarea {
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.bg-orbs {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgba(255, 107, 0, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 107, 0, 0.04) 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-
-.orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(105px);
-  pointer-events: none;
-}
-
-.orb-1 {
-  width: 300px;
-  height: 300px;
-  background: rgba(255, 107, 0, 0.26);
-  top: -100px;
-  right: -80px;
-}
-
-.orb-2 {
-  width: 260px;
-  height: 260px;
-  background: rgba(255, 140, 0, 0.15);
-  bottom: -80px;
-  left: -70px;
-}
-
-.orb-3 {
-  width: 180px;
-  height: 180px;
-  background: rgba(255, 85, 0, 0.12);
-  top: 42%;
-  left: 20%;
-}
-
-.glass {
-  background: var(--surface-glass);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
-}
-
-.top-status {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  right: 14px;
-  z-index: 50;
-}
-
-.online-pill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  border-color: var(--border-orange);
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.pulse-dot {
-  width: 8px;
-  height: 8px;
-  background: var(--orange-bright);
-  border-radius: 50%;
-  box-shadow: 0 0 12px var(--orange-primary);
-  animation: pulseDot 1.6s infinite;
-}
-
-@keyframes pulseDot {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.4); opacity: 0.55; }
-}
-
-/* ÉCRANS VERROUILLÉS À LA TAILLE EXACTE DE L'ÉCRAN */
-.screen {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100dvh;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 14px;
-  overflow: hidden !important;
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.98);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.screen.active {
-  opacity: 1;
-  pointer-events: auto;
-  transform: scale(1);
-}
-
-.hidden {
-  display: none !important;
-}
-
-/* ÉCRAN 1 : INSCRIPTION COMPACTE ADAPTÉE AU MOBILE */
-.card {
-  width: 100%;
-  max-width: 400px;
-  max-height: calc(100dvh - 28px);
-  padding: 20px 18px;
-  border-radius: var(--radius-xl);
-  background: var(--surface-card);
-  border: 1px solid rgba(255, 107, 0, 0.24);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-}
-
-.brand-header {
-  text-align: center;
-  margin-bottom: 14px;
-}
-
-.logo-icon {
-  width: 46px;
-  height: 46px;
-  margin: 0 auto 8px;
-  border-radius: 14px;
-  background: var(--orange-grad);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #08080a;
-  box-shadow: 0 8px 22px var(--orange-glow);
-}
-
-.logo-icon svg {
-  width: 22px;
-  height: 22px;
-  stroke-width: 2.3;
-}
-
-.brand-header h1 {
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  line-height: 1.15;
-}
-
-.subtitle {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.input-group {
-  margin-bottom: 11px;
-}
-
-.input-group label {
-  display: block;
-  font-size: 0.72rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 4px;
-  color: #e5e7eb;
-}
-
-.input-group input {
-  width: 100%;
-  padding: 11px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #090a0d;
-  color: var(--text-main);
-  font-size: 0.92rem;
-  outline: none;
-}
-
-.input-group input:focus {
-  border-color: var(--orange-primary);
-  box-shadow: 0 0 0 2px rgba(255, 107, 0, 0.2);
-}
-
-.hint {
-  display: block;
-  font-size: 0.68rem;
-  color: var(--text-muted);
-  margin-top: 3px;
-}
-
-.checkbox-container {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  margin-bottom: 14px;
-}
-
-.checkbox-container input {
-  display: none;
-}
-
-.checkmark {
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  border-radius: 6px;
-  border: 1.5px solid rgba(255, 255, 255, 0.25);
-  background: #090a0d;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.checkbox-container input:checked + .checkmark {
-  background: var(--orange-grad);
-  border-color: var(--orange-bright);
-}
-
-.checkbox-container input:checked + .checkmark::after {
-  content: '';
-  width: 5px;
-  height: 10px;
-  border: solid #08080a;
-  border-width: 0 2.4px 2.4px 0;
-  transform: rotate(45deg);
-  margin-bottom: 2px;
-}
-
-.checkbox-label {
-  font-size: 0.8rem;
-  color: #f3f4f6;
-}
-
-.alert-box {
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  color: #fecaca;
-  font-size: 0.8rem;
-  margin-bottom: 12px;
-}
-
-.alert-box svg {
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  color: var(--danger);
-}
-
-.error-text {
-  color: #fca5a5;
-  background: rgba(239, 68, 68, 0.14);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  border-radius: var(--radius-md);
-  padding: 8px 12px;
-  font-size: 0.78rem;
-  margin-bottom: 10px;
-  text-align: center;
-}
-
-.btn {
-  border: none;
-  border-radius: var(--radius-pill);
-  padding: 12px 18px;
-  font-size: 0.9rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  transition: transform 0.12s ease;
-}
-
-.btn:active {
-  transform: scale(0.96);
-}
-
-.btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-.btn-primary {
-  background: var(--orange-grad);
-  color: #08080a;
-  box-shadow: 0 8px 22px var(--orange-glow);
-}
-
-.btn-live-adult {
-  margin-top: 9px;
-  background: #0b0c10;
-  color: var(--orange-bright);
-  border: 1.5px solid var(--border-orange);
-  justify-content: space-between;
-  padding: 11px 16px;
-}
-
-.lock-badge {
-  font-size: 0.68rem;
-  font-weight: 600;
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 107, 0, 0.18);
-  color: #ffae52;
-}
-
-.btn-secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-main);
-  border: 1px solid var(--border-subtle);
-}
-
-.btn-full {
-  width: 100%;
-}
-
-/* ÉCRAN 2 : ATTENTE */
-.waiting-container {
-  width: 100%;
-  max-width: 390px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.local-preview-wrapper {
-  position: relative;
-  width: 210px;
-  height: 270px;
-  border-radius: var(--radius-xl);
-  border: 1.5px solid var(--border-orange);
-  overflow: hidden;
-}
-
-#waiting-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
-
-.radar-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.radar-ring {
-  position: absolute;
-  width: 82px;
-  height: 82px;
-  border-radius: 50%;
-  border: 2px solid var(--orange-bright);
-  animation: radarWave 2.2s infinite ease-out;
-}
-
-.delay-1 { animation-delay: 0.7s; }
-.delay-2 { animation-delay: 1.4s; }
-
-@keyframes radarWave {
-  0% { transform: scale(0.55); opacity: 1; }
-  100% { transform: scale(2.6); opacity: 0; }
-}
-
-.waiting-status {
-  width: 100%;
-  padding: 18px;
-  border-radius: var(--radius-xl);
-  border-color: rgba(255, 107, 0, 0.25);
-  text-align: center;
-}
-
-.waiting-status h2 {
-  font-size: 1.08rem;
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.waiting-status p {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  margin-bottom: 14px;
-}
-
-/* ÉCRAN 3 & 4 : APPEL 1-À-1 & LIVE ADULTE */
-#screen-call,
-#screen-live {
-  padding: 0;
-}
-
-.video-stage,
-.live-stage {
-  position: relative;
-  width: 100vw;
-  height: 100dvh;
-  overflow: hidden;
-  background: #040406;
-}
-
-#remote-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.live-header-bar {
-  position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: 14px;
-  z-index: 25;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 13px;
-  border-radius: var(--radius-pill);
-  border-color: var(--border-orange);
-  font-size: 0.78rem;
-}
-
-.live-badge {
-  font-weight: 700;
-  color: var(--orange-bright);
-}
-
-.live-grid {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  gap: 6px;
-  padding: 56px 8px 156px 8px;
-  background: #040406;
-  overflow: hidden;
-}
-
-.live-grid.count-1 {
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr;
-}
-
-.live-grid.count-2 {
-  grid-template-columns: 1fr;
-  grid-template-rows: 1fr 1fr;
-}
-
-@media (min-width: 768px) {
-  .live-grid.count-2 {
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr;
+async function initMedia() {
+  if (localStream) return localStream;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: { echoCancellation: true, noiseSuppression: true }
+    });
+    waitingVideo.srcObject = localStream;
+    localVideo.srcObject = localStream;
+    micEnabled = true;
+    camEnabled = true;
+    updateMediaButtons();
+    return localStream;
+  } catch (err) {
+    throw new Error("Impossible d'accéder à la caméra ou au micro.");
   }
 }
 
-.live-grid.count-3,
-.live-grid.count-4 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+function stopMedia() {
+  if (localStream) {
+    localStream.getTracks().forEach((track) => track.stop());
+    localStream = null;
+  }
+  waitingVideo.srcObject = null;
+  localVideo.srcObject = null;
 }
 
-.live-grid.count-5,
-.live-grid.count-6 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(3, 1fr);
+function updateMediaButtons() {
+  iconMicOn.classList.toggle('hidden', !micEnabled);
+  iconMicOff.classList.toggle('hidden', micEnabled);
+  btnToggleMic.classList.toggle('muted-state', !micEnabled);
+  btnLiveMic.classList.toggle('muted-state', !micEnabled);
+
+  iconCamOn.classList.toggle('hidden', !camEnabled);
+  iconCamOff.classList.toggle('hidden', camEnabled);
+  btnToggleCam.classList.toggle('muted-state', !camEnabled);
+  btnLiveCam.classList.toggle('muted-state', !camEnabled);
+  camOffBadge.classList.toggle('hidden', camEnabled);
 }
 
-.live-tile {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #0e1015;
-  border: 1.5px solid rgba(255, 107, 0, 0.35);
+function closePeerConnection() {
+  if (peerConnection) {
+    peerConnection.ontrack = null;
+    peerConnection.onicecandidate = null;
+    peerConnection.onconnectionstatechange = null;
+    peerConnection.close();
+    peerConnection = null;
+  }
+  remoteVideo.srcObject = null;
+  currentPartner = null;
+  isInitiator = false;
+  chatMessagesEl.innerHTML = '';
+  reportModal.classList.add('hidden');
 }
 
-.live-tile video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+function createPeerConnection(partnerId) {
+  closePeerConnection();
+  currentPartner = { socketId: partnerId, pseudo: partnerPseudoEl.textContent || 'Partenaire' };
+  const pc = new RTCPeerConnection(rtcConfig);
+  peerConnection = pc;
+
+  if (localStream) {
+    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+  }
+
+  pc.ontrack = (event) => {
+    if (event.streams && event.streams[0]) {
+      remoteVideo.srcObject = event.streams[0];
+      connectingBadge.classList.add('hidden');
+    }
+  };
+
+  pc.onicecandidate = (event) => {
+    if (event.candidate && currentPartner) {
+      socket.emit('webrtc-ice-candidate', {
+        to: currentPartner.socketId,
+        candidate: event.candidate
+      });
+    }
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (!peerConnection) return;
+    if (peerConnection.connectionState === 'connected') {
+      connectingBadge.classList.add('hidden');
+    } else if (['failed', 'disconnected', 'closed'].includes(peerConnection.connectionState)) {
+      connectingBadge.classList.remove('hidden');
+    }
+  };
+
+  return pc;
 }
 
-.live-tile.self-tile video {
-  transform: scaleX(-1);
+registerForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const valid = validateFormInputs();
+  if (!valid) return;
+
+  try {
+    await initMedia();
+    activeMode = '1v1';
+    socket.emit('register', {
+      pseudo: valid.pseudo,
+      age: valid.age,
+      confirmed18Plus: valid.confirmed
+    });
+  } catch (err) {
+    formErrorEl.textContent = err.message;
+    formErrorEl.classList.remove('hidden');
+  }
+});
+
+// SALON LIVE ADULTE
+btnOpenLiveModal.addEventListener('click', () => {
+  const valid = validateFormInputs();
+  if (!valid) return;
+  liveCodeError.classList.add('hidden');
+  liveCodeInput.value = '';
+  liveCodeModal.classList.remove('hidden');
+  liveCodeInput.focus();
+});
+
+btnCloseLiveModal.addEventListener('click', () => {
+  liveCodeModal.classList.add('hidden');
+});
+
+liveCodeForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const valid = validateFormInputs();
+  if (!valid) return;
+
+  const accessCode = liveCodeInput.value.trim();
+  if (!accessCode) return;
+
+  try {
+    await initMedia();
+    activeMode = 'live';
+    socket.emit('join-live-adult', {
+      pseudo: valid.pseudo,
+      age: valid.age,
+      confirmed18Plus: valid.confirmed,
+      accessCode
+    });
+  } catch (err) {
+    liveCodeError.textContent = err.message;
+    liveCodeError.classList.remove('hidden');
+  }
+});
+
+function updateLiveGridLayout() {
+  const total = liveVideoGrid.children.length;
+  liveVideoGrid.className = `live-grid count-${Math.min(total, 6)}`;
+  liveParticipantsCount.textContent = `${total} connecté${total > 1 ? 's' : ''}`;
 }
 
-.live-tile-label {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(6, 6, 8, 0.75);
-  border: 1px solid rgba(255, 107, 0, 0.4);
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #ffffff;
+function addLiveTile(id, label, stream, isSelf = false) {
+  let existing = document.getElementById(`live-tile-${id}`);
+  if (existing) {
+    const vid = existing.querySelector('video');
+    if (vid && stream) vid.srcObject = stream;
+    return existing;
+  }
+
+  const tile = document.createElement('div');
+  tile.id = `live-tile-${id}`;
+  tile.className = `live-tile ${isSelf ? 'self-tile' : ''}`;
+
+  const video = document.createElement('video');
+  video.autoplay = true;
+  video.playsInline = true;
+  if (isSelf) video.muted = true;
+  if (stream) video.srcObject = stream;
+
+  const tag = document.createElement('span');
+  tag.className = 'live-tile-label';
+  tag.textContent = label;
+
+  tile.appendChild(video);
+  tile.appendChild(tag);
+  liveVideoGrid.appendChild(tile);
+  updateLiveGridLayout();
+  return tile;
 }
 
-.connecting-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(6, 6, 8, 0.85);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  font-size: 0.88rem;
-  color: #e5e7eb;
-  z-index: 5;
+function removeLivePeer(peerId) {
+  const peer = livePeers.get(peerId);
+  if (peer) {
+    if (peer.pc) peer.pc.close();
+    livePeers.delete(peerId);
+  }
+  const tile = document.getElementById(`live-tile-${peerId}`);
+  if (tile) tile.remove();
+  updateLiveGridLayout();
 }
 
-.spinner {
-  width: 38px;
-  height: 38px;
-  border: 3px solid rgba(255, 255, 255, 0.12);
-  border-top-color: var(--orange-primary);
-  border-radius: 50%;
-  animation: spin 0.85s linear infinite;
+function closeAllLivePeers() {
+  for (const [peerId] of livePeers) {
+    removeLivePeer(peerId);
+  }
+  liveVideoGrid.innerHTML = '';
+  liveChatMessages.innerHTML = '';
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+function createLivePeerConnection(peerId, pseudo) {
+  if (livePeers.has(peerId)) return livePeers.get(peerId).pc;
+
+  const pc = new RTCPeerConnection(rtcConfig);
+  const tileEl = addLiveTile(peerId, pseudo || 'Participant', null, false);
+  livePeers.set(peerId, { pc, pseudo, tileEl });
+
+  if (localStream) {
+    localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+  }
+
+  pc.ontrack = (event) => {
+    if (event.streams && event.streams[0]) {
+      const vid = tileEl.querySelector('video');
+      if (vid) vid.srcObject = event.streams[0];
+    }
+  };
+
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      socket.emit('webrtc-ice-candidate', {
+        to: peerId,
+        candidate: event.candidate
+      });
+    }
+  };
+
+  return pc;
 }
 
-.partner-bar {
-  position: absolute;
-  top: max(12px, env(safe-area-inset-top));
-  left: 14px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 14px 6px 8px;
-  border-radius: var(--radius-pill);
-  border-color: var(--border-orange);
+socket.on('live-error', (msg) => {
+  liveCodeError.textContent = msg;
+  liveCodeError.classList.remove('hidden');
+});
+
+socket.on('live-joined', ({ peers }) => {
+  liveCodeModal.classList.add('hidden');
+  closePeerConnection();
+  closeAllLivePeers();
+  showScreen('live');
+
+  addLiveTile('self', `${pseudoInput.value.trim()} (Moi)`, localStream, true);
+
+  peers.forEach(({ peerId, pseudo }) => {
+    createLivePeerConnection(peerId, pseudo);
+  });
+});
+
+socket.on('live-peer-joined', async ({ peerId, pseudo }) => {
+  if (activeMode !== 'live') return;
+  showToast(`${pseudo} a rejoint le Live Adulte`);
+  const pc = createLivePeerConnection(peerId, pseudo);
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit('webrtc-offer', { to: peerId, offer });
+  } catch (err) {
+    console.error('Erreur offer live:', err);
+  }
+});
+
+socket.on('live-peer-left', ({ peerId }) => {
+  removeLivePeer(peerId);
+});
+
+liveChatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = liveChatInput.value.trim();
+  if (!text || activeMode !== 'live') return;
+  socket.emit('live-chat-message', { text });
+  appendMessageTo(liveChatMessages, 'Moi', text, true);
+  liveChatInput.value = '';
+});
+
+socket.on('live-chat-message', ({ senderPseudo, text }) => {
+  if (activeMode !== 'live') return;
+  appendMessageTo(liveChatMessages, senderPseudo || 'Participant', text, false);
+});
+
+function toggleMic() {
+  if (!localStream) return;
+  micEnabled = !micEnabled;
+  localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
+  updateMediaButtons();
 }
 
-.partner-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--orange-grad);
-  color: #08080a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+function toggleCam() {
+  if (!localStream) return;
+  camEnabled = !camEnabled;
+  localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
+  updateMediaButtons();
 }
 
-.partner-avatar svg {
-  width: 17px;
-  height: 17px;
+btnToggleMic.addEventListener('click', toggleMic);
+btnLiveMic.addEventListener('click', toggleMic);
+btnToggleCam.addEventListener('click', toggleCam);
+btnLiveCam.addEventListener('click', toggleCam);
+
+btnCancelWait.addEventListener('click', () => {
+  socket.emit('cancel-search');
+  closePeerConnection();
+  stopMedia();
+  activeMode = null;
+  showScreen('register');
+});
+
+btnNext.addEventListener('click', () => {
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
+});
+
+function quitAllSessions() {
+  socket.emit('leave-session');
+  closePeerConnection();
+  closeAllLivePeers();
+  stopMedia();
+  activeMode = null;
+  showScreen('register');
 }
 
-.partner-meta {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
+btnQuit.addEventListener('click', quitAllSessions);
+btnLiveQuit.addEventListener('click', quitAllSessions);
+
+btnBlock.addEventListener('click', () => {
+  if (!currentPartner) return;
+  socket.emit('block-user', { targetId: currentPartner.socketId });
+  showToast(`${currentPartner.pseudo} a été bloqué.`);
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
+});
+
+btnOpenReport.addEventListener('click', () => {
+  if (!currentPartner) return;
+  reportModal.classList.remove('hidden');
+});
+
+btnCloseReport.addEventListener('click', () => {
+  reportModal.classList.add('hidden');
+});
+
+reasonBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (!currentPartner) return;
+    const reason = btn.getAttribute('data-reason');
+    socket.emit('report-user', { targetId: currentPartner.socketId, reason });
+    reportModal.classList.add('hidden');
+    showToast('Signalement envoyé et utilisateur bloqué.');
+    closePeerConnection();
+    connectingBadge.classList.remove('hidden');
+    showScreen('waiting');
+    socket.emit('next-partner');
+  });
+});
+
+chatForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text || !currentPartner) return;
+  socket.emit('chat-message', { to: currentPartner.socketId, text });
+  appendMessageTo(chatMessagesEl, 'Moi', text, true);
+  chatInput.value = '';
+});
+
+function appendMessageTo(container, sender, text, isSelf) {
+  const bubble = document.createElement('div');
+  bubble.className = `msg-bubble ${isSelf ? 'self' : ''}`;
+
+  const senderSpan = document.createElement('span');
+  senderSpan.className = 'msg-sender';
+  senderSpan.textContent = sender;
+
+  const textNode = document.createElement('span');
+  textNode.textContent = text;
+
+  bubble.appendChild(senderSpan);
+  bubble.appendChild(textNode);
+  container.appendChild(bubble);
+  container.scrollTop = container.scrollHeight;
 }
 
-.partner-tag {
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  color: var(--orange-bright);
-}
+socket.on('online-count', (count) => {
+  onlineCountEl.textContent = count;
+});
 
-.partner-meta strong {
-  font-size: 0.88rem;
-  font-weight: 600;
-}
+socket.on('registration-error', (message) => {
+  formErrorEl.textContent = message;
+  formErrorEl.classList.remove('hidden');
+});
 
-.pip-container {
-  position: absolute;
-  top: 64px;
-  right: 14px;
-  width: 98px;
-  height: 138px;
-  border-radius: var(--radius-lg);
-  border: 1.5px solid var(--border-orange);
-  overflow: hidden;
-  z-index: 20;
-}
+socket.on('minor-blocked', () => {
+  localStorage.setItem('vibecam_minor_blocked', 'true');
+  quitAllSessions();
+  checkLocalRestrictions();
+});
 
-#local-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
+socket.on('banned', (message) => {
+  localStorage.setItem('vibecam_banned', 'true');
+  quitAllSessions();
+  checkLocalRestrictions();
+  accessDeniedText.textContent = message || 'Votre compte a été banni suite à des signalements.';
+});
 
-.cam-off-label {
-  position: absolute;
-  inset: 0;
-  background: rgba(9, 10, 14, 0.92);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.7rem;
-  text-align: center;
-  padding: 6px;
-  color: var(--text-muted);
-}
+socket.on('waiting', () => {
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+});
 
-.chat-overlay {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 78px;
-  max-width: 480px;
-  margin: 0 auto;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+socket.on('matched', async ({ partnerId, partnerPseudo, initiator }) => {
+  closePeerConnection();
+  isInitiator = initiator;
+  partnerPseudoEl.textContent = partnerPseudo || 'Partenaire';
+  currentPartner = { socketId: partnerId, pseudo: partnerPseudo || 'Partenaire' };
+  connectingBadge.classList.remove('hidden');
+  showScreen('call');
 
-.chat-messages {
-  max-height: 110px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
+  const pc = createPeerConnection(partnerId);
+  if (isInitiator) {
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-offer', { to: partnerId, offer });
+    } catch (err) {
+      console.error('Erreur offer 1v1:', err);
+    }
+  }
+});
 
-.msg-bubble {
-  align-self: flex-start;
-  max-width: 82%;
-  padding: 7px 12px;
-  border-radius: 16px;
-  font-size: 0.82rem;
-  line-height: 1.3;
-  background: rgba(12, 13, 18, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: var(--text-main);
-  word-wrap: break-word;
-}
+socket.on('webrtc-offer', async ({ from, pseudo, offer }) => {
+  if (activeMode === 'live') {
+    const pc = createLivePeerConnection(from, pseudo);
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit('webrtc-answer', { to: from, answer });
+    } catch (err) {
+      console.error('Erreur traitement offer live:', err);
+    }
+    return;
+  }
 
-.msg-bubble.self {
-  align-self: flex-end;
-  background: linear-gradient(135deg, rgba(255, 107, 0, 0.92), rgba(234, 88, 12, 0.92));
-  color: #08080a;
-  font-weight: 500;
-}
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) {
+    createPeerConnection(from);
+  }
+  try {
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+    socket.emit('webrtc-answer', { to: from, answer });
+  } catch (err) {
+    console.error('Erreur traitement offer 1v1:', err);
+  }
+});
 
-.msg-sender {
-  display: block;
-  font-size: 0.62rem;
-  font-weight: 700;
-  opacity: 0.8;
-}
+socket.on('webrtc-answer', async ({ from, answer }) => {
+  if (activeMode === 'live') {
+    const peer = livePeers.get(from);
+    if (peer && peer.pc) {
+      await peer.pc.setRemoteDescription(new RTCSessionDescription(answer));
+    }
+    return;
+  }
 
-.chat-input-bar {
-  display: flex;
-  align-items: center;
-  padding: 4px 6px 4px 14px;
-  border-radius: var(--radius-pill);
-  border-color: rgba(255, 255, 255, 0.14);
-}
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
+  try {
+    await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  } catch (err) {
+    console.error('Erreur traitement answer 1v1:', err);
+  }
+});
 
-.chat-input-bar input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: var(--text-main);
-  font-size: 0.86rem;
-  outline: none;
-}
+socket.on('webrtc-ice-candidate', async ({ from, candidate }) => {
+  if (!candidate) return;
+  if (activeMode === 'live') {
+    const peer = livePeers.get(from);
+    if (peer && peer.pc) {
+      await peer.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+    }
+    return;
+  }
 
-.btn-icon-send {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: none;
-  background: var(--orange-grad);
-  color: #08080a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
+  if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
+  try {
+    await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+  } catch (err) {
+    console.error('Erreur ICE 1v1:', err);
+  }
+});
 
-.btn-icon-send svg {
-  width: 15px;
-  height: 15px;
-}
+socket.on('chat-message', ({ from, senderPseudo, text }) => {
+  if (!currentPartner || currentPartner.socketId !== from) return;
+  appendMessageTo(chatMessagesEl, senderPseudo || 'Partenaire', text, false);
+});
 
-.controls-dock {
-  position: absolute;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 25;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  border-radius: var(--radius-pill);
-  border-color: rgba(255, 107, 0, 0.28);
-  max-width: calc(100vw - 20px);
-}
+socket.on('partner-left', () => {
+  showToast('Votre partenaire a quitté la discussion.');
+  closePeerConnection();
+  connectingBadge.classList.remove('hidden');
+  showScreen('waiting');
+  socket.emit('next-partner');
+});
 
-.control-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-main);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
+// ==========================================
+// PROTECTION ANTI-CAPTURE & ANTI-ENREGISTREMENT RENFORCÉE
+// ==========================================
+(function initScreenProtection() {
+  const stages = [
+    document.querySelector('.video-stage'),
+    document.querySelector('.live-stage')
+  ].filter(Boolean);
 
-.control-btn svg {
-  width: 18px;
-  height: 18px;
-}
+  let captureWarnings = 0;
 
-.control-btn.muted-state {
-  background: var(--danger);
-  color: #ffffff;
-}
+  stages.forEach((stage) => {
+    const wm1 = document.createElement('div');
+    wm1.className = 'dynamic-watermark';
+    wm1.style.top = '26%';
+    wm1.style.left = '18%';
+    stage.appendChild(wm1);
 
-.control-btn.btn-next {
-  width: auto;
-  padding: 0 15px;
-  border-radius: var(--radius-pill);
-  background: var(--orange-grad);
-  color: #08080a;
-  border: none;
-  font-weight: 700;
-  font-size: 0.84rem;
-  gap: 5px;
-}
+    const wm2 = document.createElement('div');
+    wm2.className = 'dynamic-watermark';
+    wm2.style.top = '62%';
+    wm2.style.left = '48%';
+    stage.appendChild(wm2);
 
-.control-btn.btn-warn {
-  color: #fbbf24;
-}
+    const shieldBanner = document.createElement('div');
+    shieldBanner.className = 'privacy-shield-banner hidden';
+    shieldBanner.innerHTML =
+      '<span>⛔ Vidéo masquée par sécurité</span><small>Capture d’écran, enregistrement et arrière-plan interdits</small>';
+    stage.appendChild(shieldBanner);
 
-.control-btn.btn-danger {
-  color: #f87171;
-}
+    function updateWatermarks() {
+      const pseudo = (pseudoInput && pseudoInput.value.trim()) || 'VibeCam';
+      const now = new Date().toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+      const text = `VibeCam • ${pseudo} • ${now}`;
+      wm1.textContent = text;
+      wm2.textContent = text;
 
-.control-btn.btn-quit {
-  background: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
-}
+      wm1.style.top = `${16 + Math.floor(Math.random() * 35)}%`;
+      wm1.style.left = `${8 + Math.floor(Math.random() * 45)}%`;
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.85);
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
+      wm2.style.top = `${52 + Math.floor(Math.random() * 28)}%`;
+      wm2.style.left = `${15 + Math.floor(Math.random() * 45)}%`;
+    }
 
-.modal-card {
-  width: 100%;
-  max-width: 370px;
-  padding: 22px 18px;
-  border-radius: var(--radius-xl);
-  border-color: var(--border-orange);
-  text-align: center;
-}
+    updateWatermarks();
+    setInterval(updateWatermarks, 3000);
+  });
 
-.modal-card h3 {
-  font-size: 1.12rem;
-  font-weight: 700;
-  margin-bottom: 6px;
-}
+  function registerViolationAndLock(reason) {
+    if (!activeMode) return;
+    stages.forEach((s) => {
+      s.classList.add('video-protected');
+      s.querySelector('.privacy-shield-banner')?.classList.remove('hidden');
+    });
 
-.modal-card p {
-  font-size: 0.82rem;
-  color: var(--text-muted);
-  margin-bottom: 14px;
-}
+    captureWarnings += 1;
+    if (captureWarnings >= 3) {
+      localStorage.setItem('vibecam_banned', 'true');
+      quitAllSessions();
+      checkLocalRestrictions();
+    } else {
+      showToast(`⚠️ ${reason} (${captureWarnings}/3 avant blocage)`);
+    }
+  }
 
-.report-reasons {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 14px;
-}
+  function unlockAll() {
+    stages.forEach((s) => {
+      s.classList.remove('video-protected');
+      s.querySelector('.privacy-shield-banner')?.classList.add('hidden');
+    });
+  }
 
-.reason-btn {
-  padding: 11px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #090a0d;
-  color: var(--text-main);
-  font-size: 0.84rem;
-  cursor: pointer;
-}
+  // Détection ouverture centre de contrôle / changement d'application / capture
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      registerViolationAndLock('Sortie d’écran ou enregistrement détecté');
+    } else {
+      unlockAll();
+    }
+  });
 
-.toast {
-  position: fixed;
-  top: 62px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 70;
-  padding: 8px 18px;
-  border-radius: var(--radius-pill);
-  border-color: var(--border-orange);
-  font-size: 0.8rem;
-  font-weight: 500;
-  text-align: center;
-  max-width: 90vw;
-}
+  window.addEventListener('blur', () => {
+    registerViolationAndLock('Perte de focus ou menu système détecté');
+  });
 
-/* BOUCLIER ANTI-CAPTURE & ANTI-ENREGISTREMENT RENFORCÉ */
-.video-protected #remote-video,
-.video-protected #live-video-grid,
-.video-protected #local-video {
-  opacity: 0 !important;
-  filter: blur(40px) brightness(0) !important;
-}
+  window.addEventListener('focus', unlockAll);
 
-.privacy-shield-banner {
-  position: absolute;
-  inset: 0;
-  z-index: 45;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 8px;
-  padding: 24px;
-  background: #040406;
-  color: var(--orange-bright);
-  font-weight: 700;
-  font-size: 0.95rem;
-}
+  // Bloquer le défilement tactile parasite de la page
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.target.closest('.chat-messages')) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
 
-.privacy-shield-banner small {
-  color: var(--text-muted);
-  font-weight: 400;
-  font-size: 0.78rem;
-}
-
-.dynamic-watermark {
-  position: absolute;
-  z-index: 16;
-  pointer-events: none;
-  user-select: none;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  color: rgba(255, 255, 255, 0.28);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.22);
-  transition: top 2s ease-in-out, left 2s ease-in-out;
-}
+  // Bloquer clic droit et raccourcis capture clavier
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'PrintScreen' ||
+      (e.metaKey && e.shiftKey && ['3', '4', '5'].includes(e.key)) ||
+      (e.ctrlKey && e.shiftKey && ['I', 'S'].includes(e.key.toUpperCase()))
+    ) {
+      e.preventDefault();
+      registerViolationAndLock('Tentative de capture d’écran');
+      setTimeout(unlockAll, 2500);
+    }
+  });
+})();
