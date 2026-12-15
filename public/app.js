@@ -68,6 +68,7 @@ let isInitiator = false;
 let micEnabled = true;
 let camEnabled = true;
 let activeMode = null;
+let pendingRemoteCandidates = [];
 const livePeers = new Map();
 
 let rtcConfig = {
@@ -100,18 +101,14 @@ function showScreen(screenName) {
 }
 
 function checkLocalRestrictions() {
-  if (localStorage.getItem('vibecam_banned') === 'true') {
-    accessDeniedText.textContent = 'Votre accès a été suspendu (signalements ou tentative de capture).';
-    accessDeniedBox.classList.remove('hidden');
-    registerForm.classList.add('hidden');
-    return true;
-  }
   if (localStorage.getItem('vibecam_minor_blocked') === 'true') {
     accessDeniedText.textContent = 'Accès refusé. Cette plateforme est strictement réservée aux majeurs (18+).';
     accessDeniedBox.classList.remove('hidden');
     registerForm.classList.add('hidden');
     return true;
   }
+  accessDeniedBox.classList.add('hidden');
+  registerForm.classList.remove('hidden');
   return false;
 }
 
@@ -188,14 +185,27 @@ function updateMediaButtons() {
   camOffBadge.classList.toggle('hidden', camEnabled);
 }
 
+async function flushPendingCandidates(pc) {
+  while (pendingRemoteCandidates.length > 0) {
+    const cand = pendingRemoteCandidates.shift();
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(cand));
+    } catch (err) {
+      console.error('Erreur ajout ICE en attente:', err);
+    }
+  }
+}
+
 function closePeerConnection() {
   if (peerConnection) {
     peerConnection.ontrack = null;
     peerConnection.onicecandidate = null;
     peerConnection.onconnectionstatechange = null;
+    peerConnection.oniceconnectionstatechange = null;
     peerConnection.close();
     peerConnection = null;
   }
+  pendingRemoteCandidates = [];
   remoteVideo.srcObject = null;
   currentPartner = null;
   isInitiator = false;
@@ -203,9 +213,9 @@ function closePeerConnection() {
   reportModal.classList.add('hidden');
 }
 
-function createPeerConnection(partnerId) {
+function createPeerConnection(partnerId, partnerPseudo = 'Partenaire') {
   closePeerConnection();
-  currentPartner = { socketId: partnerId, pseudo: partnerPseudoEl.textContent || 'Partenaire' };
+  currentPartner = { socketId: partnerId, pseudo: partnerPseudo };
   const pc = new RTCPeerConnection(rtcConfig);
   peerConnection = pc;
 
@@ -214,10 +224,12 @@ function createPeerConnection(partnerId) {
   }
 
   pc.ontrack = (event) => {
-    if (event.streams && event.streams[0]) {
-      remoteVideo.srcObject = event.streams[0];
-      connectingBadge.classList.add('hidden');
+    const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
+    if (remoteVideo.srcObject !== stream) {
+      remoteVideo.srcObject = stream;
     }
+    remoteVideo.play().catch(() => {});
+    connectingBadge.classList.add('hidden');
   };
 
   pc.onicecandidate = (event) => {
@@ -229,14 +241,20 @@ function createPeerConnection(partnerId) {
     }
   };
 
-  pc.onconnectionstatechange = () => {
+  const handleState = () => {
     if (!peerConnection) return;
-    if (peerConnection.connectionState === 'connected') {
+    const iceState = peerConnection.iceConnectionState;
+    const connState = peerConnection.connectionState;
+    if (iceState === 'connected' || iceState === 'completed' || connState === 'connected') {
       connectingBadge.classList.add('hidden');
-    } else if (['failed', 'disconnected', 'closed'].includes(peerConnection.connectionState)) {
+    } else if (iceState === 'failed' || connState === 'failed') {
       connectingBadge.classList.remove('hidden');
+      showToast('Connexion vidéo impossible entre ces deux réseaux (TURN requis).');
     }
   };
+
+  pc.oniceconnectionstatechange = handleState;
+  pc.onconnectionstatechange = handleState;
 
   return pc;
 }
@@ -260,7 +278,6 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
-// SALON LIVE ADULTE
 btnOpenLiveModal.addEventListener('click', () => {
   const valid = validateFormInputs();
   if (!valid) return;
@@ -365,7 +382,10 @@ function createLivePeerConnection(peerId, pseudo) {
   pc.ontrack = (event) => {
     if (event.streams && event.streams[0]) {
       const vid = tileEl.querySelector('video');
-      if (vid) vid.srcObject = event.streams[0];
+      if (vid) {
+        vid.srcObject = event.streams[0];
+        vid.play().catch(() => {});
+      }
     }
   };
 
@@ -551,10 +571,9 @@ socket.on('minor-blocked', () => {
 });
 
 socket.on('banned', (message) => {
-  localStorage.setItem('vibecam_banned', 'true');
-  quitAllSessions();
-  checkLocalRestrictions();
-  accessDeniedText.textContent = message || 'Votre compte a été banni suite à des signalements.';
+  accessDeniedText.textContent = message || 'Votre compte a été suspendu.';
+  accessDeniedBox.classList.remove('hidden');
+  registerForm.classList.add('hidden');
 });
 
 socket.on('waiting', () => {
@@ -563,17 +582,16 @@ socket.on('waiting', () => {
 });
 
 socket.on('matched', async ({ partnerId, partnerPseudo, initiator }) => {
-  closePeerConnection();
+  const pseudoClean = partnerPseudo || 'Partenaire';
   isInitiator = initiator;
-  partnerPseudoEl.textContent = partnerPseudo || 'Partenaire';
-  currentPartner = { socketId: partnerId, pseudo: partnerPseudo || 'Partenaire' };
+  partnerPseudoEl.textContent = pseudoClean;
   connectingBadge.classList.remove('hidden');
   showScreen('call');
 
-  const pc = createPeerConnection(partnerId);
+  const pc = createPeerConnection(partnerId, pseudoClean);
   if (isInitiator) {
     try {
-      const offer = await pc.createOffer();
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
       await pc.setLocalDescription(offer);
       socket.emit('webrtc-offer', { to: partnerId, offer });
     } catch (err) {
@@ -597,10 +615,11 @@ socket.on('webrtc-offer', async ({ from, pseudo, offer }) => {
   }
 
   if (!peerConnection || !currentPartner || currentPartner.socketId !== from) {
-    createPeerConnection(from);
+    createPeerConnection(from, pseudo || partnerPseudoEl.textContent || 'Partenaire');
   }
   try {
     await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+    await flushPendingCandidates(peerConnection);
     const answer = await peerConnection.createAnswer();
     await peerConnection.setLocalDescription(answer);
     socket.emit('webrtc-answer', { to: from, answer });
@@ -621,6 +640,7 @@ socket.on('webrtc-answer', async ({ from, answer }) => {
   if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
   try {
     await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+    await flushPendingCandidates(peerConnection);
   } catch (err) {
     console.error('Erreur traitement answer 1v1:', err);
   }
@@ -637,6 +657,10 @@ socket.on('webrtc-ice-candidate', async ({ from, candidate }) => {
   }
 
   if (!peerConnection || !currentPartner || currentPartner.socketId !== from) return;
+  if (!peerConnection.remoteDescription || !peerConnection.remoteDescription.type) {
+    pendingRemoteCandidates.push(candidate);
+    return;
+  }
   try {
     await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
   } catch (err) {
@@ -657,98 +681,46 @@ socket.on('partner-left', () => {
   socket.emit('next-partner');
 });
 
-// ==========================================
-// PROTECTION ANTI-CAPTURE & ANTI-ENREGISTREMENT RENFORCÉE
-// ==========================================
 (function initScreenProtection() {
   const stages = [
     document.querySelector('.video-stage'),
     document.querySelector('.live-stage')
   ].filter(Boolean);
 
-  let captureWarnings = 0;
-
   stages.forEach((stage) => {
-    const wm1 = document.createElement('div');
-    wm1.className = 'dynamic-watermark';
-    wm1.style.top = '26%';
-    wm1.style.left = '18%';
-    stage.appendChild(wm1);
-
-    const wm2 = document.createElement('div');
-    wm2.className = 'dynamic-watermark';
-    wm2.style.top = '62%';
-    wm2.style.left = '48%';
-    stage.appendChild(wm2);
-
     const shieldBanner = document.createElement('div');
     shieldBanner.className = 'privacy-shield-banner hidden';
     shieldBanner.innerHTML =
       '<span>⛔ Vidéo masquée par sécurité</span><small>Capture d’écran, enregistrement et arrière-plan interdits</small>';
     stage.appendChild(shieldBanner);
-
-    function updateWatermarks() {
-      const pseudo = (pseudoInput && pseudoInput.value.trim()) || 'VibeCam';
-      const now = new Date().toLocaleTimeString('fr-FR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      });
-      const text = `VibeCam • ${pseudo} • ${now}`;
-      wm1.textContent = text;
-      wm2.textContent = text;
-
-      wm1.style.top = `${16 + Math.floor(Math.random() * 35)}%`;
-      wm1.style.left = `${8 + Math.floor(Math.random() * 45)}%`;
-
-      wm2.style.top = `${52 + Math.floor(Math.random() * 28)}%`;
-      wm2.style.left = `${15 + Math.floor(Math.random() * 45)}%`;
-    }
-
-    updateWatermarks();
-    setInterval(updateWatermarks, 3000);
   });
 
-  function registerViolationAndLock(reason) {
+  function lockStage() {
     if (!activeMode) return;
     stages.forEach((s) => {
       s.classList.add('video-protected');
       s.querySelector('.privacy-shield-banner')?.classList.remove('hidden');
     });
-
-    captureWarnings += 1;
-    if (captureWarnings >= 3) {
-      localStorage.setItem('vibecam_banned', 'true');
-      quitAllSessions();
-      checkLocalRestrictions();
-    } else {
-      showToast(`⚠️ ${reason} (${captureWarnings}/3 avant blocage)`);
-    }
   }
 
-  function unlockAll() {
+  function unlockStage() {
     stages.forEach((s) => {
       s.classList.remove('video-protected');
       s.querySelector('.privacy-shield-banner')?.classList.add('hidden');
     });
   }
 
-  // Détection ouverture centre de contrôle / changement d'application / capture
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      registerViolationAndLock('Sortie d’écran ou enregistrement détecté');
+      lockStage();
     } else {
-      unlockAll();
+      unlockStage();
     }
   });
 
-  window.addEventListener('blur', () => {
-    registerViolationAndLock('Perte de focus ou menu système détecté');
-  });
+  window.addEventListener('blur', lockStage);
+  window.addEventListener('focus', unlockStage);
 
-  window.addEventListener('focus', unlockAll);
-
-  // Bloquer le défilement tactile parasite de la page
   document.addEventListener(
     'touchmove',
     (e) => {
@@ -759,7 +731,6 @@ socket.on('partner-left', () => {
     { passive: false }
   );
 
-  // Bloquer clic droit et raccourcis capture clavier
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if (
@@ -768,8 +739,8 @@ socket.on('partner-left', () => {
       (e.ctrlKey && e.shiftKey && ['I', 'S'].includes(e.key.toUpperCase()))
     ) {
       e.preventDefault();
-      registerViolationAndLock('Tentative de capture d’écran');
-      setTimeout(unlockAll, 2500);
+      lockStage();
+      setTimeout(unlockStage, 2500);
     }
   });
 })();
