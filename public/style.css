@@ -37,7 +37,6 @@ body {
   position: relative;
 }
 
-/* Grille discrète + halos orange et ambre */
 .bg-orbs {
   position: fixed;
   inset: 0;
@@ -88,7 +87,6 @@ body {
   100% { transform: scale(1.15); opacity: 1; }
 }
 
-/* Surface sombre vitrée */
 .glass {
   background: var(--surface-glass);
   backdrop-filter: blur(22px);
@@ -97,7 +95,6 @@ body {
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
 }
 
-/* Compteur en ligne */
 .top-status {
   position: fixed;
   top: 16px;
@@ -131,7 +128,6 @@ body {
   50% { transform: scale(1.45); opacity: 0.55; }
 }
 
-/* Transitions d'écrans */
 .screen {
   position: fixed;
   inset: 0;
@@ -160,7 +156,7 @@ body {
 .card {
   width: 100%;
   max-width: 420px;
-  padding: 30px 24px;
+  padding: 26px 22px;
   border-radius: var(--radius-xl);
   background: var(--surface-card);
   border: 1px solid rgba(255, 107, 0, 0.22);
@@ -171,13 +167,13 @@ body {
 
 .brand-header {
   text-align: center;
-  margin-bottom: 26px;
+  margin-bottom: 20px;
 }
 
 .logo-icon {
-  width: 60px;
-  height: 60px;
-  margin: 0 auto 14px;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
   border-radius: 18px;
   background: var(--orange-grad);
   display: flex;
@@ -188,46 +184,46 @@ body {
 }
 
 .logo-icon svg {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   stroke-width: 2.3;
 }
 
 .brand-header h1 {
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -0.6px;
   color: var(--text-main);
 }
 
 .subtitle {
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   color: var(--text-muted);
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .input-group {
-  margin-bottom: 18px;
+  margin-bottom: 15px;
 }
 
 .input-group label {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   color: #e5e7eb;
 }
 
 .input-group input {
   width: 100%;
-  padding: 14px 16px;
+  padding: 13px 15px;
   border-radius: var(--radius-md);
   border: 1px solid rgba(255, 255, 255, 0.11);
   background: #090a0d;
   color: var(--text-main);
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -243,18 +239,17 @@ body {
 
 .hint {
   display: block;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
-  margin-top: 6px;
+  margin-top: 5px;
 }
 
-/* Case à cocher */
 .checkbox-container {
   display: flex;
   align-items: center;
   gap: 12px;
   cursor: pointer;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
   user-select: none;
 }
 
@@ -291,7 +286,7 @@ body {
 }
 
 .checkbox-label {
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: #f3f4f6;
 }
 
@@ -322,16 +317,15 @@ body {
   border-radius: var(--radius-md);
   padding: 10px 14px;
   font-size: 0.82rem;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   text-align: center;
 }
 
-/* Boutons */
 .btn {
   border: none;
   border-radius: var(--radius-pill);
-  padding: 15px 24px;
-  font-size: 0.95rem;
+  padding: 14px 22px;
+  font-size: 0.94rem;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
@@ -354,6 +348,25 @@ body {
   background: var(--orange-grad);
   color: #08080a;
   box-shadow: 0 10px 28px var(--orange-glow);
+}
+
+/* 3ème option : Live Adulte */
+.btn-live-adult {
+  margin-top: 12px;
+  background: #0b0c10;
+  color: var(--orange-bright);
+  border: 1.5px solid var(--border-orange);
+  justify-content: space-between;
+  padding: 13px 18px;
+}
+
+.lock-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 107, 0, 0.18);
+  color: #ffae52;
 }
 
 .btn-secondary {
@@ -439,12 +452,14 @@ body {
   margin-bottom: 18px;
 }
 
-/* ÉCRAN 3 : APPEL VIDÉO */
-#screen-call {
+/* ÉCRAN 3 : APPEL 1-À-1 */
+#screen-call,
+#screen-live {
   padding: 0;
 }
 
-.video-stage {
+.video-stage,
+.live-stage {
   position: relative;
   width: 100%;
   height: 100%;
@@ -455,6 +470,106 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* ÉCRAN 4 : GRILLE MULTI-ÉCRANS LIVE ADULTE */
+.live-header-bar {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border-color: var(--border-orange);
+  font-size: 0.8rem;
+}
+
+.live-badge {
+  font-weight: 700;
+  color: var(--orange-bright);
+}
+
+.live-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 6px;
+  padding: 64px 8px 168px 8px;
+  background: #040406;
+}
+
+/* 1 personne : plein écran */
+.live-grid.count-1 {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+/* 2 personnes : divisé en 2 (haut / bas sur mobile, côte à côte sur large écran) */
+.live-grid.count-2 {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+@media (min-width: 768px) {
+  .live-grid.count-2 {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
+  }
+}
+
+/* 3 ou 4 personnes : grille 2x2 parfaitement divisée en 4 cases égales */
+.live-grid.count-3,
+.live-grid.count-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+/* 5 ou 6 personnes */
+.live-grid.count-5,
+.live-grid.count-6 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, 1fr);
+}
+
+.live-tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0e1015;
+  border: 1.5px solid rgba(255, 107, 0, 0.35);
+}
+
+.live-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.live-tile.self-tile video {
+  transform: scaleX(-1);
+}
+
+.live-tile-label {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(6, 6, 8, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 107, 0, 0.4);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.live-chat-overlay {
+  bottom: 82px;
 }
 
 .connecting-overlay {
@@ -484,7 +599,6 @@ body {
   to { transform: rotate(360deg); }
 }
 
-/* Badge partenaire */
 .partner-bar {
   position: absolute;
   top: 16px;
@@ -533,7 +647,6 @@ body {
   font-weight: 600;
 }
 
-/* Ma vidéo en PiP */
 .pip-container {
   position: absolute;
   top: 74px;
@@ -566,7 +679,6 @@ body {
   color: var(--text-muted);
 }
 
-/* Chat flottant en bulles */
 .chat-overlay {
   position: absolute;
   left: 16px;
@@ -577,18 +689,16 @@ body {
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .chat-messages {
-  max-height: 165px;
+  max-height: 135px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding-right: 4px;
-  mask-image: linear-gradient(to bottom, transparent 0%, black 18%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%);
 }
 
 .chat-messages::-webkit-scrollbar {
@@ -598,21 +708,20 @@ body {
 .msg-bubble {
   align-self: flex-start;
   max-width: 82%;
-  padding: 9px 14px;
+  padding: 8px 13px;
   border-radius: 18px;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   line-height: 1.35;
-  background: rgba(12, 13, 18, 0.78);
+  background: rgba(12, 13, 18, 0.82);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: var(--text-main);
   word-wrap: break-word;
-  animation: popMsg 0.22s ease;
 }
 
 .msg-bubble.self {
   align-self: flex-end;
-  background: linear-gradient(135deg, rgba(255, 107, 0, 0.88), rgba(234, 88, 12, 0.88));
+  background: linear-gradient(135deg, rgba(255, 107, 0, 0.9), rgba(234, 88, 12, 0.9));
   border-color: rgba(255, 162, 0, 0.55);
   color: #08080a;
   font-weight: 500;
@@ -620,21 +729,16 @@ body {
 
 .msg-sender {
   display: block;
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 700;
   opacity: 0.78;
   margin-bottom: 2px;
 }
 
-@keyframes popMsg {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .chat-input-bar {
   display: flex;
   align-items: center;
-  padding: 6px 7px 6px 16px;
+  padding: 5px 7px 5px 15px;
   border-radius: var(--radius-pill);
   border-color: rgba(255, 255, 255, 0.14);
 }
@@ -644,7 +748,7 @@ body {
   background: transparent;
   border: none;
   color: var(--text-main);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   outline: none;
 }
 
@@ -653,8 +757,8 @@ body {
 }
 
 .btn-icon-send {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: none;
   background: var(--orange-grad);
@@ -663,20 +767,14 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.14s;
-}
-
-.btn-icon-send:active {
-  transform: scale(0.9);
 }
 
 .btn-icon-send svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   stroke-width: 2.3;
 }
 
-/* Dock des contrôles */
 .controls-dock {
   position: absolute;
   bottom: 16px;
@@ -703,12 +801,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.14s, background 0.2s, border-color 0.2s;
   flex-shrink: 0;
-}
-
-.control-btn:active {
-  transform: scale(0.9);
 }
 
 .control-btn svg {
@@ -751,11 +844,10 @@ body {
   color: #fca5a5;
 }
 
-/* Modale Signalement */
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.82);
   z-index: 60;
   display: flex;
   align-items: center;
@@ -800,16 +892,8 @@ body {
   font-size: 0.86rem;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 0.2s, background 0.2s, color 0.2s;
 }
 
-.reason-btn:active {
-  border-color: var(--orange-primary);
-  background: rgba(255, 107, 0, 0.2);
-  color: var(--orange-bright);
-}
-
-/* Toast */
 .toast {
   position: fixed;
   top: 72px;
@@ -826,7 +910,8 @@ body {
 }
 
 /* PROTECTION ANTI-CAPTURE & FILIGRANE */
-.video-protected #remote-video {
+.video-protected #remote-video,
+.video-protected #live-video-grid {
   filter: blur(28px) brightness(0.35);
   transition: filter 0.15s ease;
 }
