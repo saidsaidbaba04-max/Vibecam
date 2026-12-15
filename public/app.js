@@ -40,7 +40,6 @@ const chatMessagesEl = document.getElementById('chat-messages');
 const chatForm = document.getElementById('chat-form');
 const chatInput = document.getElementById('chat-input');
 
-// Éléments Live Adulte
 const btnOpenLiveModal = document.getElementById('btn-open-live-modal');
 const liveCodeModal = document.getElementById('live-code-modal');
 const liveCodeForm = document.getElementById('live-code-form');
@@ -63,13 +62,13 @@ const reasonBtns = document.querySelectorAll('.reason-btn');
 const toastEl = document.getElementById('toast');
 
 let localStream = null;
-let peerConnection = null; // 1-à-1
+let peerConnection = null;
 let currentPartner = null;
 let isInitiator = false;
 let micEnabled = true;
 let camEnabled = true;
-let activeMode = null; // '1v1' ou 'live'
-const livePeers = new Map(); // peerId -> { pc, pseudo, tileEl }
+let activeMode = null;
+const livePeers = new Map();
 
 let rtcConfig = {
   iceServers: [
@@ -102,13 +101,13 @@ function showScreen(screenName) {
 
 function checkLocalRestrictions() {
   if (localStorage.getItem('vibecam_banned') === 'true') {
-    accessDeniedText.textContent = 'Votre accès a été suspendu suite à plusieurs signalements.';
+    accessDeniedText.textContent = 'Votre accès a été suspendu (signalements ou tentative de capture).';
     accessDeniedBox.classList.remove('hidden');
     registerForm.classList.add('hidden');
     return true;
   }
   if (localStorage.getItem('vibecam_minor_blocked') === 'true') {
-    accessDeniedText.textContent = 'Accès refusé. Cette plateforme est strictement réservée aux personnes majeures (18 ans et plus).';
+    accessDeniedText.textContent = 'Accès refusé. Cette plateforme est strictement réservée aux majeurs (18+).';
     accessDeniedBox.classList.remove('hidden');
     registerForm.classList.add('hidden');
     return true;
@@ -163,7 +162,7 @@ async function initMedia() {
     updateMediaButtons();
     return localStream;
   } catch (err) {
-    throw new Error("Impossible d'accéder à la caméra ou au micro. Vérifiez les autorisations.");
+    throw new Error("Impossible d'accéder à la caméra ou au micro.");
   }
 }
 
@@ -189,9 +188,6 @@ function updateMediaButtons() {
   camOffBadge.classList.toggle('hidden', camEnabled);
 }
 
-// ==========================================
-// GESTION APPEL 1-À-1
-// ==========================================
 function closePeerConnection() {
   if (peerConnection) {
     peerConnection.ontrack = null;
@@ -264,9 +260,7 @@ registerForm.addEventListener('submit', async (e) => {
   }
 });
 
-// ==========================================
-// GESTION SALON LIVE ADULTE (MULTI-ÉCRAN)
-// ==========================================
+// SALON LIVE ADULTE
 btnOpenLiveModal.addEventListener('click', () => {
   const valid = validateFormInputs();
   if (!valid) return;
@@ -436,9 +430,6 @@ socket.on('live-chat-message', ({ senderPseudo, text }) => {
   appendMessageTo(liveChatMessages, senderPseudo || 'Participant', text, false);
 });
 
-// ==========================================
-// CONTRÔLES COMMUNS & ÉVÉNEMENTS WEBRTC
-// ==========================================
 function toggleMic() {
   if (!localStream) return;
   micEnabled = !micEnabled;
@@ -667,7 +658,7 @@ socket.on('partner-left', () => {
 });
 
 // ==========================================
-// PROTECTION DISSUASIVE ANTI-CAPTURE D'ÉCRAN
+// PROTECTION ANTI-CAPTURE & ANTI-ENREGISTREMENT RENFORCÉE
 // ==========================================
 (function initScreenProtection() {
   const stages = [
@@ -675,39 +666,64 @@ socket.on('partner-left', () => {
     document.querySelector('.live-stage')
   ].filter(Boolean);
 
+  let captureWarnings = 0;
+
   stages.forEach((stage) => {
-    const watermark = document.createElement('div');
-    watermark.className = 'dynamic-watermark';
-    watermark.style.top = '28%';
-    watermark.style.left = '20%';
-    stage.appendChild(watermark);
+    const wm1 = document.createElement('div');
+    wm1.className = 'dynamic-watermark';
+    wm1.style.top = '26%';
+    wm1.style.left = '18%';
+    stage.appendChild(wm1);
+
+    const wm2 = document.createElement('div');
+    wm2.className = 'dynamic-watermark';
+    wm2.style.top = '62%';
+    wm2.style.left = '48%';
+    stage.appendChild(wm2);
 
     const shieldBanner = document.createElement('div');
     shieldBanner.className = 'privacy-shield-banner hidden';
-    shieldBanner.textContent = 'Vidéo masquée — Enregistrement et arrière-plan non autorisés';
+    shieldBanner.innerHTML =
+      '<span>⛔ Vidéo masquée par sécurité</span><small>Capture d’écran, enregistrement et arrière-plan interdits</small>';
     stage.appendChild(shieldBanner);
 
-    function updateWatermark() {
+    function updateWatermarks() {
       const pseudo = (pseudoInput && pseudoInput.value.trim()) || 'VibeCam';
       const now = new Date().toLocaleTimeString('fr-FR', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit'
       });
-      watermark.textContent = `VibeCam • ${pseudo} • ${now}`;
-      watermark.style.top = `${18 + Math.floor(Math.random() * 52)}%`;
-      watermark.style.left = `${10 + Math.floor(Math.random() * 55)}%`;
+      const text = `VibeCam • ${pseudo} • ${now}`;
+      wm1.textContent = text;
+      wm2.textContent = text;
+
+      wm1.style.top = `${16 + Math.floor(Math.random() * 35)}%`;
+      wm1.style.left = `${8 + Math.floor(Math.random() * 45)}%`;
+
+      wm2.style.top = `${52 + Math.floor(Math.random() * 28)}%`;
+      wm2.style.left = `${15 + Math.floor(Math.random() * 45)}%`;
     }
 
-    updateWatermark();
-    setInterval(updateWatermark, 4000);
+    updateWatermarks();
+    setInterval(updateWatermarks, 3000);
   });
 
-  function lockAll() {
+  function registerViolationAndLock(reason) {
+    if (!activeMode) return;
     stages.forEach((s) => {
       s.classList.add('video-protected');
       s.querySelector('.privacy-shield-banner')?.classList.remove('hidden');
     });
+
+    captureWarnings += 1;
+    if (captureWarnings >= 3) {
+      localStorage.setItem('vibecam_banned', 'true');
+      quitAllSessions();
+      checkLocalRestrictions();
+    } else {
+      showToast(`⚠️ ${reason} (${captureWarnings}/3 avant blocage)`);
+    }
   }
 
   function unlockAll() {
@@ -717,12 +733,43 @@ socket.on('partner-left', () => {
     });
   }
 
+  // Détection ouverture centre de contrôle / changement d'application / capture
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) lockAll();
-    else unlockAll();
+    if (document.hidden) {
+      registerViolationAndLock('Sortie d’écran ou enregistrement détecté');
+    } else {
+      unlockAll();
+    }
   });
 
-  window.addEventListener('blur', lockAll);
+  window.addEventListener('blur', () => {
+    registerViolationAndLock('Perte de focus ou menu système détecté');
+  });
+
   window.addEventListener('focus', unlockAll);
+
+  // Bloquer le défilement tactile parasite de la page
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.target.closest('.chat-messages')) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // Bloquer clic droit et raccourcis capture clavier
   document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'PrintScreen' ||
+      (e.metaKey && e.shiftKey && ['3', '4', '5'].includes(e.key)) ||
+      (e.ctrlKey && e.shiftKey && ['I', 'S'].includes(e.key.toUpperCase()))
+    ) {
+      e.preventDefault();
+      registerViolationAndLock('Tentative de capture d’écran');
+      setTimeout(unlockAll, 2500);
+    }
+  });
 })();
